@@ -1,0 +1,432 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Rental Manager</title>
+<style>
+  :root{--bg:#f5f6f8;--card:#fff;--ink:#1d2433;--mute:#6b7385;--line:#e3e6ec;--pri:#2457d6;--ok:#17803d;--warn:#b45309;--bad:#c0262d}
+  *{box-sizing:border-box}
+  body{margin:0;font:15px/1.45 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;background:var(--bg);color:var(--ink)}
+  header{background:var(--pri);color:#fff;padding:14px 16px;font-weight:600;font-size:17px}
+  nav{display:flex;background:#fff;border-bottom:1px solid var(--line);position:sticky;top:0;z-index:5}
+  nav button{flex:1;padding:12px;border:0;background:none;font:inherit;color:var(--mute);border-bottom:3px solid transparent;cursor:pointer}
+  nav button.on{color:var(--pri);border-color:var(--pri);font-weight:600}
+  main{max-width:820px;margin:0 auto;padding:14px}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px;margin-bottom:12px}
+  .row{display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end}
+  .row>*{flex:1;min-width:120px}
+  label{display:block;font-size:12px;color:var(--mute);margin-bottom:3px}
+  input,textarea,select{width:100%;padding:8px 10px;border:1px solid var(--line);border-radius:7px;font:inherit;background:#fff}
+  textarea{min-height:150px;font-family:ui-monospace,Menlo,monospace;font-size:13px}
+  button.b{padding:8px 14px;border:1px solid var(--line);background:#fff;border-radius:7px;font:inherit;cursor:pointer}
+  button.b.p{background:var(--pri);color:#fff;border-color:var(--pri)}
+  button.b.g{background:var(--ok);color:#fff;border-color:var(--ok)}
+  button.b.d{color:var(--bad)}
+  button.b:disabled{opacity:.5;cursor:default}
+  h2{font-size:16px;margin:0 0 8px}
+  .top{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px}
+  .mute{color:var(--mute);font-size:13px}
+  .tag{font-size:12px;padding:2px 8px;border-radius:99px;background:#eef1f7;color:var(--mute)}
+  .tag.ok{background:#e3f4ea;color:var(--ok)}
+  .tag.warn{background:#fff4e0;color:var(--warn)}
+  .paidbox{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;background:#f7f9fc;border:1px dashed var(--line);border-radius:8px;padding:8px 10px;margin-bottom:10px}
+  .banner{background:#fff4e0;border:1px solid #f3d29a;color:var(--warn);border-radius:10px;padding:12px;margin-bottom:12px}
+  .calc{display:grid;grid-template-columns:1fr auto;gap:2px 12px;margin:10px 0;font-size:14px}
+  .calc b:nth-child(even){text-align:right}
+  .calc .tot{border-top:1px solid var(--line);padding-top:4px;margin-top:4px;font-size:16px}
+  .err{color:var(--bad);font-size:13px}
+  dialog{border:0;border-radius:12px;padding:18px;width:min(460px,94vw);box-shadow:0 10px 40px #0004}
+  dialog::backdrop{background:#0006}
+  .grid2{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+  .acts{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+  dialog{position:fixed;max-height:90vh;overflow:auto}
+  dialog h2{padding-right:34px}
+  dialog .x{position:absolute;top:10px;right:10px;width:34px;height:34px;border:0;border-radius:50%;background:#eef1f7;color:var(--mute);font-size:16px;cursor:pointer;line-height:1}
+  dialog .x:hover{background:#e0e4ee}
+  dialog .x:focus:not(:focus-visible){outline:none}
+  @media (max-width:520px){
+    main{padding:10px}
+    input,textarea,select{font-size:16px}
+    .grid2{grid-template-columns:1fr}
+    .row>*{min-width:100%}
+    button.b{padding:10px 14px}
+    dialog{padding:16px;width:94vw}
+    .acts .b{flex:1 1 auto;text-align:center}
+    .paidbox{flex-direction:column;align-items:stretch}
+    .calc{font-size:13.5px}
+  }
+  #toast{position:fixed;bottom:18px;left:50%;transform:translateX(-50%);background:#1d2433;color:#fff;padding:9px 16px;border-radius:99px;opacity:0;transition:.25s;pointer-events:none}
+  #toast.show{opacity:1}
+</style>
+</head>
+<body>
+<header>🏠 Rental Manager</header>
+<nav id="nav">
+  <button data-t="bills" class="on">Monthly bills</button>
+  <button data-t="rooms">Rooms</button>
+  <button data-t="settings">Settings</button>
+</nav>
+<main id="main"></main>
+<div id="toast"></div>
+
+<dialog id="dlg"></dialog>
+
+<script>
+const KEY = 'rental-manager-v1';
+const DEFAULT_TEMPLATE =
+`Chào {tenant}, thông báo tiền phòng {room} tháng {month}:
+- Tiền phòng: {rent}
+- Điện: số cũ {start} → số mới {end} = {usage} số × {unit} = {elec}
+- Nước: {people} người × {waterUnit} = {water}
+- Phí khác: {extra}
+TỔNG CỘNG: {total}
+Chuyển khoản: {bank} - STK {account} - {holder}
+Vui lòng thanh toán giúp mình. Cảm ơn bạn!`;
+
+let S = load();
+let tab = 'bills';
+
+function load() {
+  try {
+    const d = JSON.parse(localStorage.getItem(KEY));
+    if (d) {
+      d.settings.waterPerPerson ??= 50000;
+      d.settings.bank ??= ''; d.settings.account ??= ''; d.settings.holder ??= '';
+      if (!d.settings.template.includes('{bank}'))
+        d.settings.template = d.settings.template.replace(/^(.*TỔNG CỘNG.*)$/m, '$1\nChuyển khoản: {bank} - STK {account} - {holder}');
+      // add the water line to a template saved before water existed
+      if (!d.settings.template.includes('{water}'))
+        d.settings.template = d.settings.template.replace(/^(.*\{extra\}.*)$/m, '- Nước: {people} người × {waterUnit} = {water}\n$1');
+      return d;
+    }
+  } catch (e) {}
+  return { settings: { day: 5, unitPrice: 3500, waterPerPerson: 50000, bank: '', account: '', holder: '', template: DEFAULT_TEMPLATE, lastNotified: '' }, rooms: [] };
+}
+function save() { localStorage.setItem(KEY, JSON.stringify(S)); }
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const money = n => Math.round(n).toLocaleString('vi-VN') + ' đ';
+const num = v => (v === '' || v == null || isNaN(+v)) ? null : +v;
+const monthKey = (d = new Date()) => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0');
+const monthLabel = (d = new Date()) => (d.getMonth() + 1) + '/' + d.getFullYear();
+function toast(t) { const e = $('#toast'); e.textContent = t; e.classList.add('show'); setTimeout(() => e.classList.remove('show'), 1800); }
+// rent is collected in arrears: bills made in 12/2026 are for 11/2026
+const billLabel = () => monthLabel(new Date(new Date().getFullYear(), new Date().getMonth() - 1, 1));
+const occupied = r => !!(r.tenant && r.tenant.trim());
+const billedThisMonth = r => (r.history || []).some(h => h.month === monthKey());
+const entry = r => (r.history || []).find(h => h.month === monthKey());
+const isPaid = r => !!entry(r)?.paid;
+const isOverdue = r => occupied(r) && billedThisMonth(r) && !isPaid(r) && new Date().getDate() >= dayOf(r) + 3;
+const dayOf = r => r.day ?? S.settings.day;
+const isDue = r => occupied(r) && !billedThisMonth(r) && new Date().getDate() >= dayOf(r);
+
+/* ---------- calculation & message ---------- */
+function calc(r) {
+  const start = r.lastReading ?? 0;
+  const end = num(r.draft);
+  const unit = r.unitPrice ?? S.settings.unitPrice;
+  const usage = end == null ? null : end - start;
+  const elec = usage == null ? null : Math.max(usage, 0) * unit;
+  const waterUnit = r.waterPrice ?? S.settings.waterPerPerson;
+  const water = (r.people || 0) * waterUnit;
+  const total = elec == null ? null : (r.price || 0) + elec + water + (r.extra || 0);
+  return { start, end, unit, usage, elec, waterUnit, water, total };
+}
+function message(r, c, label) {
+  const map = {
+    room: r.name, tenant: r.tenant, people: r.people, month: label ?? billLabel(), phone: r.phone,
+    rent: money(r.price || 0), start: c.start, end: c.end, usage: c.usage,
+    unit: money(c.unit), elec: money(c.elec), waterUnit: money(c.waterUnit), water: money(c.water), bank: S.settings.bank, account: S.settings.account, holder: S.settings.holder, extra: money(r.extra || 0), total: money(c.total)
+  };
+  return S.settings.template.replace(/\{(\w+)\}/g, (m, k) => k in map ? map[k] : m);
+}
+async function copy(text) {
+  try { await navigator.clipboard.writeText(text); }
+  catch (e) { const t = document.createElement('textarea'); t.value = text; document.body.appendChild(t); t.select(); document.execCommand('copy'); t.remove(); }
+  toast('Copied ✓');
+}
+
+/* ---------- render ---------- */
+function render() {
+  document.querySelectorAll('#nav button').forEach(b => b.classList.toggle('on', b.dataset.t === tab));
+  $('#main').innerHTML = tab === 'bills' ? viewBills() : tab === 'rooms' ? viewRooms() : viewSettings();
+  if (tab === 'bills') document.querySelectorAll('.cur').forEach(i => i.addEventListener('input', onDraft));
+}
+
+function viewBills() {
+  const rooms = S.rooms.filter(occupied);
+  const dueRooms = rooms.filter(isDue);
+  let h = '';
+  if (dueRooms.length) h += `<div class="banner">⏰ Time to check prices (bills for ${billLabel()}):${dueRooms.map(r => esc(r.name)).join(', ')}.</div>`;
+  const overdue = rooms.filter(isOverdue);
+  if (overdue.length) h += `<div class="banner">💸 Billed but not paid yet: ${overdue.map(r => esc(r.name)).join(', ')}.</div>`;
+  h += `<div class="top"><h2>Bills for ${billLabel()}</h2><span class="mute">collected in ${monthLabel()}</span></div>`;
+  const billed = rooms.filter(billedThisMonth);
+  if (billed.length) {
+    const sum = a => a.reduce((t, r) => t + (entry(r).total || 0), 0);
+    const unpaid = billed.filter(r => !isPaid(r));
+    h += `<div class="card"><div class="row"><div><label>Collected</label><b style="color:var(--ok)">${money(sum(billed.filter(isPaid)))}</b></div>
+      <div><label>Unpaid (${unpaid.length} room${unpaid.length === 1 ? '' : 's'})</label><b style="color:${unpaid.length ? 'var(--warn)' : 'var(--ok)'}">${money(sum(unpaid))}</b></div></div>
+      ${unpaid.length ? `<div class="mute" style="margin-top:6px">Waiting for: ${unpaid.map(r => esc(r.name)).join(', ')}</div>` : ''}</div>`;
+  }
+  if (!rooms.length) return h + `<div class="card mute">${S.rooms.length
+    ? `You have ${S.rooms.length} room(s), but none has a tenant name, so they count as vacant. Open the <b>Rooms</b> tab → <b>Edit</b> and enter a tenant name to bill them.`
+    : 'No rooms yet. Add rooms in the <b>Rooms</b> tab.'}</div>`;
+  for (const r of rooms) h += billCard(r);
+  return h;
+}
+
+function billCard(r) {
+  const c = calc(r), done = billedThisMonth(r);
+  const bad = c.usage != null && c.usage < 0;
+  let h = `<div class="card" id="card-${r.id}">
+    <div class="top"><div><b>${esc(r.name)}</b> · ${esc(r.tenant)} <span class="mute">${esc(r.phone)} · ${r.people} person(s) · check day ${dayOf(r)}</span></div>
+    <span class="tag ${done ? (isPaid(r) ? 'ok' : 'warn') : ''}">${done ? (isPaid(r) ? 'Paid ✓' : 'Billed · unpaid') : 'Pending'}</span></div>
+    ${done ? `<div class="paidbox"><span>Billed <b>${money(entry(r).total)}</b>${isPaid(r) ? ` · paid on ${esc(entry(r).paid)}` : ''}</span>
+      <span class="acts" style="margin:0"><button class="b" onclick="viewBill('${r.id}','${monthKey()}')">🔍 View bill</button>
+      ${isPaid(r) ? `<button class="b" onclick="markPaid('${r.id}', false)">Undo paid</button>` : `<button class="b g" onclick="markPaid('${r.id}', true)">💰 Mark as paid</button>`}</span></div>` : ''}
+    <div class="row"${done ? ' style="display:none"' : ''}>
+      <div><label>Start (last reading)</label><input value="${c.start}" disabled></div>
+      <div><label>Current electricity number</label><input class="cur" data-id="${r.id}" type="number" inputmode="decimal" value="${esc(r.draft ?? '')}" placeholder="Enter reading"></div>
+    </div>
+    <div id="out-${r.id}">${billOut(r, c)}</div></div>`;
+  return h;
+}
+function billOut(r, c) {
+  if (c.usage == null) return billedThisMonth(r) ? '' : `<div class="mute" style="margin-top:8px">Enter the current number to see the bill.</div>`;
+  const bad = c.usage < 0;
+  return `<div class="calc">
+      <span>Room</span><b>${money(r.price || 0)}</b>
+      <span>Electricity: ${c.usage} × ${money(c.unit)}</span><b>${money(c.elec)}</b>
+      <span>Water: ${r.people} person(s) × ${money(c.waterUnit)}</span><b>${money(c.water)}</b>
+      ${r.extra ? `<span>Other fees</span><b>${money(r.extra)}</b>` : ''}
+      <span class="tot">Total</span><b class="tot">${money(c.total)}</b></div>
+    ${bad ? `<div class="err">Current number is lower than the start (meter reset?). Usage counted as 0.</div>` : ''}
+    <textarea readonly>${esc(message(r, c))}</textarea>
+    <div class="acts">
+      <button class="b p" onclick="copyMsg('${r.id}')">📋 Copy message</button>
+      <button class="b" onclick="showQR('${r.id}')">🏦 Bank QR</button>
+      <button class="b g" onclick="closeMonth('${r.id}')">Save reading &amp; mark billed</button>
+    </div>`;
+}
+function onDraft(e) {
+  const r = S.rooms.find(x => x.id === e.target.dataset.id);
+  r.draft = e.target.value; save();
+  $('#out-' + r.id).innerHTML = billOut(r, calc(r));
+}
+// a saved bill rebuilt from its snapshot, so old bills keep their original prices
+function histRoom(r, h) {
+  const s = h.snap || {};
+  return { ...r, name: s.name ?? r.name, tenant: s.tenant ?? r.tenant, phone: s.phone ?? r.phone, people: s.people ?? r.people,
+    price: s.price ?? r.price, extra: s.extra ?? r.extra, unitPrice: s.unit ?? r.unitPrice, waterPrice: s.waterUnit ?? r.waterPrice,
+    lastReading: h.start, draft: h.end };
+}
+const labelOf = m => { const [y, mo] = m.split('-').map(Number); return monthLabel(new Date(y, mo - 2, 1)); };
+function ctx(id, month) {
+  const r0 = S.rooms.find(x => x.id === id);
+  if (!month) return { r: r0, c: calc(r0), label: billLabel() };
+  const r = histRoom(r0, r0.history.find(x => x.month === month));
+  return { r, c: calc(r), label: labelOf(month) };
+}
+function viewBill(id, month) {
+  const { r, c, label } = ctx(id, month), h = S.rooms.find(x => x.id === id).history.find(x => x.month === month);
+  dlg(`<h2>${esc(r.name)} — bill for ${label}</h2>
+    <div class="mute">${[esc(r.tenant), esc(r.phone), r.people + ' person(s)'].filter(Boolean).join(' · ')}<br>
+      ${h.paid ? `<b style="color:var(--ok)">Paid on ${esc(h.paid)}</b>` : '<b style="color:var(--warn)">Not paid yet</b>'}${h.snap ? '' : '<br>(older bill: rent and prices are taken from the current room settings)'}</div>
+    <div class="calc">
+      <span>Electricity meter</span><b>${c.start} → ${c.end}</b>
+      <span>Room</span><b>${money(r.price || 0)}</b>
+      <span>Electricity: ${c.usage} × ${money(c.unit)}</span><b>${money(c.elec)}</b>
+      <span>Water: ${r.people} person(s) × ${money(c.waterUnit)}</span><b>${money(c.water)}</b>
+      ${r.extra ? `<span>Other fees</span><b>${money(r.extra)}</b>` : ''}
+      <span class="tot">Total</span><b class="tot">${money(c.total)}</b></div>
+    <textarea readonly>${esc(message(r, c, label))}</textarea>
+    <div class="acts"><button class="b p" onclick="copyMsg('${id}','${month}')">📋 Copy message</button>
+      <button class="b" onclick="showQR('${id}','${month}')">🏦 Bank QR</button>
+      <button class="b" onclick="editBill('${id}','${month}')">✏️ Edit bill</button></div>`);
+}
+function editBill(id, month) {
+  const { r, c } = ctx(id, month);
+  dlg(`<h2>Edit bill — ${esc(r.name)} (${labelOf(month)})</h2>
+    <div class="grid2">
+      <div><label>Start meter number</label><input id="e-start" type="number" value="${c.start}"></div>
+      <div><label>Current meter number</label><input id="e-end" type="number" value="${c.end}"></div>
+      <div><label>Room price</label><input id="e-price" type="number" value="${r.price || 0}"></div>
+      <div><label>Number of people</label><input id="e-people" type="number" min="0" value="${r.people || 0}"></div>
+      <div><label>Electricity price per number</label><input id="e-unit" type="number" value="${c.unit}"></div>
+      <div><label>Water price per person</label><input id="e-water" type="number" value="${c.waterUnit}"></div>
+      <div><label>Other fees</label><input id="e-extra" type="number" value="${r.extra || 0}"></div>
+    </div>
+    <p class="mute">Changes apply to this saved bill only, not to the room settings.</p>
+    <div class="acts"><button class="b p" onclick="saveBillEdit('${id}','${month}')">Save changes</button>
+      <button class="b" onclick="viewBill('${id}','${month}')">Cancel</button></div>`);
+}
+function saveBillEdit(id, month) {
+  const r = S.rooms.find(x => x.id === id), h = r.history.find(x => x.month === month), v = k => num($('#e-' + k).value);
+  const start = v('start'), end = v('end');
+  if (start == null || end == null) return alert('Enter both meter numbers.');
+  const price = v('price') || 0, people = v('people') || 0, unit = v('unit') || 0, waterUnit = v('water') || 0, extra = v('extra') || 0;
+  const usage = Math.max(end - start, 0), total = price + usage * unit + people * waterUnit + extra;
+  if (!confirm(`Update the bill for ${r.name} (${labelOf(month)})?\n\nTotal: ${money(h.total)} → ${money(total)}` + (h.paid ? '\n\nThis bill is already marked as paid.' : ''))) return;
+  Object.assign(h, { start, end, usage, total, snap: { ...(h.snap || { name: r.name, tenant: r.tenant, phone: r.phone }), people, price, extra, unit, waterUnit } });
+  // keep next month's start number in step when the newest bill changes
+  if (month === r.history.reduce((a, x) => x.month > a ? x.month : a, '')) r.lastReading = end;
+  save(); render(); viewBill(id, month); toast('Bill updated ✓');
+}
+function roomHistory(id) {
+  const r = S.rooms.find(x => x.id === id), hs = [...(r.history || [])].sort((a, b) => b.month.localeCompare(a.month));
+  dlg(`<h2>${esc(r.name)} — bill history</h2>` + (hs.length ? hs.map(h => `<div class="paidbox"><span><b>${labelOf(h.month)}</b> · ${money(h.total)} ·
+      <span class="tag ${h.paid ? 'ok' : 'warn'}">${h.paid ? 'Paid ' + esc(h.paid) : 'Unpaid'}</span></span>
+      <button class="b" onclick="viewBill('${id}','${h.month}')">View</button></div>`).join('') : '<p class="mute">No saved bills yet.</p>')
+    );
+}
+function showQR(id, month) {
+  const { r, c, label } = ctx(id, month), st = S.settings;
+  if (!st.bank || !st.account) return alert('Add your bank and account number in Settings first.');
+  const note = (r.name + ' T' + label).normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/đ/gi, 'd').replace(/[^A-Za-z0-9 \/]/g, '');
+  const url = 'https://img.vietqr.io/image/' + encodeURIComponent(st.bank) + '-' + encodeURIComponent(st.account) + '-compact2.png?amount=' + Math.round(c.total)
+    + '&addInfo=' + encodeURIComponent(note) + (st.holder ? '&accountName=' + encodeURIComponent(st.holder) : '');
+  dlg(`<h2>Bank QR — ${esc(r.name)}</h2>
+    <div style="text-align:center"><img src="${url}" alt="QR" style="max-width:100%;border:1px solid var(--line);border-radius:8px"
+      onerror="this.outerHTML='<div class=err>Could not load the QR. Check the bank code (e.g. VCB, MB, ACB), the account number and your internet connection.</div>'"></div>
+    <p class="mute">Amount: <b>${money(c.total)}</b><br>Transfer note: ${esc(note)}<br>Screenshot or save the image and send it to the tenant.</p>
+    <div class="acts"><button class="b" onclick="copy('${url.replace(/'/g, '%27')}')">Copy image link</button>
+    <a class="b" href="${url}" target="_blank" rel="noopener" style="text-decoration:none;color:inherit">Open image</a>
+    ${month ? `<button class="b" onclick="viewBill('${id}','${month}')">← Back</button>` : ''}</div>`);
+}
+function markPaid(id, v) {
+  const r = S.rooms.find(x => x.id === id);
+  entry(r).paid = v ? new Date().toISOString().slice(0, 10) : null;
+  save(); render(); toast(v ? 'Marked as paid ✓' : 'Undone');
+}
+function copyMsg(id, month) { const { r, c, label } = ctx(id, month); copy(message(r, c, label)); }
+function closeMonth(id) {
+  const r = S.rooms.find(x => x.id === id), c = calc(r);
+  if (billedThisMonth(r) && !confirm('This room is already billed for this month. Save again?')) return;
+  const oldPaid = entry(r)?.paid || null;
+  (r.history = (r.history || []).filter(h => h.month !== monthKey())).push({ month: monthKey(), start: c.start, end: c.end, usage: Math.max(c.usage, 0), total: c.total, paid: oldPaid,
+    snap: { name: r.name, tenant: r.tenant, phone: r.phone, people: r.people, price: r.price || 0, extra: r.extra || 0, unit: c.unit, waterUnit: c.waterUnit } });
+  r.lastReading = c.end; r.draft = ''; save(); render(); toast('Saved ✓');
+}
+
+function viewRooms() {
+  let h = `<div class="top"><h2>Rooms</h2><button class="b p" onclick="editRoom()">+ Add room</button></div>`;
+  if (!S.rooms.length) h += `<div class="card mute">No rooms yet.</div>`;
+  for (const r of S.rooms) h += `<div class="card"><div class="top"><b>${esc(r.name)}</b><span class="tag ${occupied(r) ? 'ok' : ''}">${occupied(r) ? 'Occupied' : 'Vacant'}</span></div>
+    <div class="mute">${occupied(r) ? esc(r.tenant) + ' · ' + esc(r.phone) + ' · ' + r.people + ' person(s)<br>' : ''}
+    Check day ${dayOf(r)} · Rent ${money(r.price || 0)} · Electricity ${money(r.unitPrice ?? S.settings.unitPrice)}/unit · Water ${money(r.waterPrice ?? S.settings.waterPerPerson)}/person · Last reading ${r.lastReading ?? 0}${r.extra ? ' · Other fees ' + money(r.extra) : ''}</div>
+    <div class="acts"><button class="b" onclick="editRoom('${r.id}')">Edit</button>
+    <button class="b" onclick="changeGuest('${r.id}')">Change guest</button>
+    <button class="b" onclick="roomHistory('${r.id}')">History</button>
+    <button class="b d" onclick="delRoom('${r.id}')">Delete</button></div></div>`;
+  return h;
+}
+
+function dlg(html) { const d = $('#dlg'); d.innerHTML = '<button class="x" onclick="$(\'#dlg\').close()" aria-label="Close">✕</button>' + html; if (!d.open) d.showModal(); }
+function editRoom(id) {
+  const r = S.rooms.find(x => x.id === id) || { name: '', price: '', people: 1, tenant: '', phone: '', lastReading: 0, unitPrice: '', extra: 0 };
+  dlg(`<h2>${id ? 'Edit' : 'Add'} room</h2>
+  <div class="grid2">
+    <div><label>Room name</label><input id="f-name" value="${esc(r.name)}"></div>
+    <div><label>Room price (per month)</label><input id="f-price" type="number" value="${r.price}"></div>
+    <div><label>Number of people</label><input id="f-people" type="number" min="0" value="${r.people}"></div>
+    <div><label>Electricity price per number</label><input id="f-unit" type="number" value="${r.unitPrice ?? ''}" placeholder="default ${S.settings.unitPrice}"></div>
+    <div><label>Tenant name (empty = vacant)</label><input id="f-tenant" value="${esc(r.tenant)}"></div>
+    <div><label>Phone number</label><input id="f-phone" value="${esc(r.phone)}"></div>
+    <div><label>Current meter number (start)</label><input id="f-last" type="number" value="${r.lastReading ?? 0}"></div>
+    <div><label>Other fees per month (optional)</label><input id="f-extra" type="number" value="${r.extra || 0}"></div>
+    <div><label>Water price per person</label><input id="f-water" type="number" value="${r.waterPrice ?? ''}" placeholder="default ${S.settings.waterPerPerson}"></div>
+    <div><label>Day of month to check price (1–28)</label><input id="f-day" type="number" min="1" max="28" value="${r.day ?? ''}" placeholder="default ${S.settings.day}"></div>
+  </div>
+  <div class="acts"><button class="b p" onclick="saveRoom('${id || ''}')">Save</button><button class="b" onclick="$('#dlg').close()">Cancel</button></div>`);
+}
+function saveRoom(id) {
+  const name = $('#f-name').value.trim(); if (!name) return alert('Room name is required');
+  const v = { name, price: num($('#f-price').value) || 0, people: num($('#f-people').value) || 0, unitPrice: num($('#f-unit').value),
+    tenant: $('#f-tenant').value.trim(), phone: $('#f-phone').value.trim(), lastReading: num($('#f-last').value) || 0, extra: num($('#f-extra').value) || 0,
+    waterPrice: num($('#f-water').value),
+    day: num($('#f-day').value) ? Math.min(28, Math.max(1, num($('#f-day').value))) : null };
+  if (id) Object.assign(S.rooms.find(x => x.id === id), v);
+  else S.rooms.push({ id: 'r' + Date.now(), history: [], draft: '', ...v });
+  save(); $('#dlg').close(); render();
+}
+function changeGuest(id) {
+  const r = S.rooms.find(x => x.id === id);
+  dlg(`<h2>Change guest — ${esc(r.name)}</h2><p class="mute">Current: ${esc(r.tenant) || 'vacant'}. Leave name empty to mark the room vacant.</p>
+  <div class="grid2">
+    <div><label>New tenant name</label><input id="g-name"></div>
+    <div><label>Phone number</label><input id="g-phone"></div>
+    <div><label>Number of people</label><input id="g-people" type="number" min="0" value="1"></div>
+    <div><label>Meter number at move-in</label><input id="g-last" type="number" value="${r.lastReading ?? 0}"></div>
+  </div>
+  <div class="acts"><button class="b p" onclick="saveGuest('${id}')">Update</button><button class="b" onclick="$('#dlg').close()">Cancel</button></div>`);
+}
+function saveGuest(id) {
+  const r = S.rooms.find(x => x.id === id);
+  Object.assign(r, { tenant: $('#g-name').value.trim(), phone: $('#g-phone').value.trim(), people: num($('#g-people').value) || 0, lastReading: num($('#g-last').value) || 0, draft: '' });
+  save(); $('#dlg').close(); render(); toast('Guest updated ✓');
+}
+function delRoom(id) { if (confirm('Delete this room and its history?')) { S.rooms = S.rooms.filter(x => x.id !== id); save(); render(); } }
+
+function viewSettings() {
+  const st = S.settings, perm = 'Notification' in window ? Notification.permission : 'unsupported';
+  return `<div class="card"><h2>Monthly reminder</h2>
+    <div class="row"><div><label>Default check day (used by rooms without their own day)</label><input id="s-day" type="number" min="1" max="28" value="${st.day}"></div>
+    <div><label>Default electricity price per number</label><input id="s-unit" type="number" value="${st.unitPrice}"></div>
+    <div><label>Default water price per person</label><input id="s-water" type="number" value="${st.waterPerPerson}"></div></div>
+    <p class="mute">Notifications: <b>${perm}</b>. They appear when this page is open (keep a tab open or install it as an app).
+    ${perm !== 'granted' && perm !== 'unsupported' ? '<br><button class="b" onclick="askPerm()">Enable notifications</button>' : ''}</p></div>
+  <div class="card"><h2>Banking info</h2>
+    <div class="row"><div><label>Bank (code, e.g. VCB, MB, ACB, TCB)</label><input id="s-bank" list="banks" value="${esc(st.bank)}">
+      <datalist id="banks"><option value="VCB"><option value="TCB"><option value="MB"><option value="ACB"><option value="BIDV"><option value="VPB"><option value="TPB"><option value="CTG"><option value="STB"><option value="VIB"><option value="SHB"><option value="HDB"><option value="OCB"><option value="MSB"><option value="EIB"><option value="VBA"></datalist></div>
+    <div><label>Account number</label><input id="s-acc" inputmode="numeric" value="${esc(st.account)}"></div>
+    <div><label>Account holder name</label><input id="s-holder" value="${esc(st.holder)}"></div></div>
+    <p class="mute">Used in the message template ({bank} {account} {holder}) and to build the transfer QR. The QR is generated by the vietqr.io image service, so the bank, account number and amount are sent to it when you tap <b>Bank QR</b>.</p></div>
+  <div class="card"><h2>Message template</h2>
+    <p class="mute">Placeholders: {room} {tenant} {phone} {people} {month} {rent} {start} {end} {usage} {unit} {elec} {waterUnit} {water} {extra} {total} {bank} {account} {holder}</p>
+    <textarea id="s-tpl">${esc(st.template)}</textarea>
+    <div class="acts"><button class="b" onclick="resetTpl()">Reset to default</button></div></div>
+  <div class="acts"><button class="b p" onclick="saveSettings()">Save settings</button></div>
+  <div class="card" style="margin-top:12px"><h2>Backup</h2><p class="mute">Data lives in this browser only. Export regularly.</p>
+    <div class="acts"><button class="b" onclick="exportData()">Export JSON</button>
+    <button class="b" onclick="$('#imp').click()">Import JSON</button><input id="imp" type="file" accept=".json" hidden onchange="importData(this.files[0])"></div></div>`;
+}
+function saveSettings() {
+  S.settings.day = Math.min(28, Math.max(1, num($('#s-day').value) || 5));
+  S.settings.unitPrice = num($('#s-unit').value) || 0;
+  S.settings.waterPerPerson = num($('#s-water').value) ?? 50000;
+  S.settings.bank = $('#s-bank').value.trim(); S.settings.account = $('#s-acc').value.trim(); S.settings.holder = $('#s-holder').value.trim();
+  S.settings.template = $('#s-tpl').value; save(); toast('Saved ✓'); render();
+}
+function resetTpl() { $('#s-tpl').value = DEFAULT_TEMPLATE; }
+async function askPerm() { if ('Notification' in window) { await Notification.requestPermission(); render(); } }
+function exportData() {
+  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(S, null, 2)], { type: 'application/json' }));
+  a.download = 'rental-backup-' + new Date().toISOString().slice(0, 10) + '.json'; a.click();
+}
+function importData(f) {
+  if (!f) return; const rd = new FileReader();
+  rd.onload = () => { try { const d = JSON.parse(rd.result); if (!d.rooms || !d.settings) throw 0; S = d; save(); render(); toast('Imported ✓'); } catch (e) { alert('Invalid backup file'); } };
+  rd.readAsText(f);
+}
+
+/* ---------- reminder ---------- */
+function checkReminder() {
+  const today = new Date().toISOString().slice(0, 10);
+  const due = S.rooms.filter(isDue), late = S.rooms.filter(isOverdue);
+  if ((due.length || late.length) && S.settings.lastNotified !== today &&
+      'Notification' in window && Notification.permission === 'granted') {
+    const parts = [];
+    if (due.length) parts.push(`Time to check prices (bills for ${billLabel()}):${due.map(r => r.name).join(', ')}.`);
+    if (late.length) parts.push(`Not paid yet: ${late.map(r => r.name).join(', ')}.`);
+    new Notification('Rental Manager', { body: parts.join(' ') });
+    S.settings.lastNotified = today; save();
+  }
+}
+
+document.querySelectorAll('#nav button').forEach(b => b.onclick = () => { tab = b.dataset.t; render(); });
+render(); checkReminder(); setInterval(checkReminder, 60000);
+</script>
+</body>
+</html>
